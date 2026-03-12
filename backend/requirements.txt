@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+python-dotenv
+python-multipart
+pymupdf
+python-docx
+sentence-transformers
+qdrant-client
+groq
+redis
+faster-whisper
