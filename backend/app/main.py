@@ -5,6 +5,7 @@ from app.api.routes.chat import router as chat_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.health import router as health_router
 from app.api.routes.voice import router as voice_router
+from app.api.routes.process_uploads import router as process_uploads_router
 from app.core.config import settings
 from app.services.document_service import DocumentService
 
@@ -23,6 +24,7 @@ app.include_router(health_router)
 app.include_router(chat_router)
 app.include_router(voice_router)
 app.include_router(documents_router)
+app.include_router(process_uploads_router)
 
 
 @app.on_event("startup")

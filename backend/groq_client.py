@@ -8,6 +8,9 @@ from config import settings
 
 class GroqService:
     _fallback_message = "Information not available in uploaded documents."
+    _fallback_translations = {
+        "te": "అప్లోడ్ చేసిన పత్రాలలో సమాచారం అందుబాటులో లేదు.",
+    }
     _model_aliases = {
         "llama3-70b-8192": "llama-3.3-70b-versatile",
     }
@@ -154,3 +157,43 @@ class GroqService:
 
         answer = completion.choices[0].message.content or ""
         return self._finalize_answer(answer.strip(), retrieved_chunks)
+
+    def fallback_message_for_language(self, target_language: str) -> str:
+        normalized = target_language.strip().lower()
+        return self._fallback_translations.get(normalized, self._fallback_message)
+
+    def translate_text(self, text: str, target_language: str) -> str:
+        normalized_target = target_language.strip().lower()
+        if not text.strip() or normalized_target in {"", "en", "english"}:
+            return text
+
+        if self.client is None:
+            if text.strip() == self._fallback_message:
+                return self.fallback_message_for_language(normalized_target)
+            return text
+
+        model_name = self._model_aliases.get(settings.groq_model, settings.groq_model)
+        prompt = (
+            "Translate the following answer to the target language.\n"
+            "Rules:\n"
+            "1) Preserve meaning and factual details exactly.\n"
+            "2) Keep numbers, product names, document names, and citations unchanged.\n"
+            "3) Return only translated text with no extra commentary.\n\n"
+            f"Target language: {normalized_target}\n\n"
+            f"Text:\n{text}"
+        )
+
+        completion = self.client.chat.completions.create(
+            model=model_name,
+            temperature=0,
+            max_tokens=700,
+            messages=[
+                {"role": "system", "content": "You are a precise translator."},
+                {"role": "user", "content": prompt},
+            ],
+        )
+
+        translated = (completion.choices[0].message.content or "").strip()
+        if not translated:
+            return text
+        return translated

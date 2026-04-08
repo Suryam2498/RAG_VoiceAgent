@@ -13,6 +13,7 @@ class SourceItem(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
+    response_language: str = Field(default="te", min_length=2, max_length=16)
 
 
 class AskResponse(BaseModel):

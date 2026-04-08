@@ -40,6 +40,7 @@ class Settings(BaseSettings):
 
     whisper_model_size: str = "base"
     whisper_compute_type: str = "int8"
+    default_response_language: str = "en"
 
     rate_limit_per_minute: int = 60
 

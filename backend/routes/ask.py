@@ -13,7 +13,7 @@ router = APIRouter(tags=["ask"])
 async def ask_question(payload: AskRequest) -> AskResponse:
     pipeline = get_pipeline()
     try:
-        return await pipeline.ask(payload.question)
+        return await pipeline.ask(payload.question, response_language=payload.response_language)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

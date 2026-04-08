@@ -14,6 +14,27 @@ export default function HomePage() {
   const [question, setQuestion] = useState("");
   const [retrievalHistory, setRetrievalHistory] = useState<RetrievalEntry[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+
+    // Handle file upload and update document list
+    const handleUpload = async (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      setIsUploading(true);
+      setStatus("Uploading and indexing document(s)...");
+      try {
+        const response = await uploadDocuments(files);
+        // Only show the most recently uploaded files
+        const uploadedDocs = response.files.map((file) => ({
+          document_name: file.document_name,
+          chunk_count: file.chunks_indexed,
+        }));
+        setDocuments(uploadedDocs);
+        setStatus(response.message || "Upload successful");
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Upload failed");
+      } finally {
+        setIsUploading(false);
+      }
+    };
   const [isAsking, setIsAsking] = useState(false);
   const [isVoiceProcessing, setIsVoiceProcessing] = useState(false);
   const [status, setStatus] = useState("Ready");
@@ -31,20 +52,16 @@ export default function HomePage() {
     void refreshDocuments();
   }, []);
 
-  const handleUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) {
-      return;
-    }
-    setIsUploading(true);
-    setStatus("Uploading and indexing documents...");
+
+  const handleProcessUploads = async () => {
+    setStatus("Processing all documents in uploads folder...");
     try {
-      const response = await uploadDocuments(files);
+      const response = await fetch("/v1/process/uploads", { method: "POST" });
+      if (!response.ok) throw new Error("Failed to process documents");
       await refreshDocuments();
-      setStatus(response.message);
+      setStatus("Documents processed and indexed.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Document upload failed");
-    } finally {
-      setIsUploading(false);
+      setStatus(error instanceof Error ? error.message : "Processing failed");
     }
   };
 
@@ -120,8 +137,17 @@ export default function HomePage() {
           <p className="mt-2 text-sm font-medium text-cyan-300">Status: {status}</p>
         </header>
 
+
+
         <div className="grid gap-5 lg:grid-cols-2">
-          <Upload isUploading={isUploading} documents={documents} onUpload={handleUpload} />
+          <div className="flex flex-col gap-4">
+            <Upload
+              isUploading={isUploading}
+              documents={documents}
+              onUpload={handleUpload}
+            />
+            {/* Removed 'Process Documents in uploads Folder' button as requested */}
+          </div>
           <QuestionBox
             question={question}
             isLoading={isAsking}

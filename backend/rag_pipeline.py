@@ -39,22 +39,44 @@ class RAGPipeline:
         except Exception:
             self._redis = None
 
-    def _cache_key(self, question: str) -> str:
-        digest = hashlib.sha256(question.strip().lower().encode("utf-8")).hexdigest()
+    def _normalize_language(self, response_language: str | None) -> str:
+        value = (response_language or settings.default_response_language or "en").strip().lower()
+        if not value:
+            return "en"
+        alias_map = {
+            "telugu": "te",
+            "en-us": "en",
+            "english": "en",
+        }
+        return alias_map.get(value, value)
+
+    def _localize_fallback_message(self, response_language: str) -> str:
+        if response_language == "en":
+            return "Information not available in uploaded documents."
+        return self.groq.fallback_message_for_language(response_language)
+
+    def _cache_key(self, question: str, response_language: str) -> str:
+        digest = hashlib.sha256(
+            f"{question.strip().lower()}::{response_language}".encode("utf-8")
+        ).hexdigest()
         return f"ask:{digest}"
 
-    def _cache_get(self, question: str) -> AskResponse | None:
+    def _cache_get(self, question: str, response_language: str) -> AskResponse | None:
         if not self._redis:
             return None
-        raw = self._redis.get(self._cache_key(question))
+        raw = self._redis.get(self._cache_key(question, response_language))
         if not raw:
             return None
         return AskResponse.model_validate_json(raw)
 
-    def _cache_set(self, question: str, response: AskResponse) -> None:
+    def _cache_set(self, question: str, response_language: str, response: AskResponse) -> None:
         if not self._redis:
             return
-        self._redis.setex(self._cache_key(question), settings.cache_ttl_seconds, response.model_dump_json())
+        self._redis.setex(
+            self._cache_key(question, response_language),
+            settings.cache_ttl_seconds,
+            response.model_dump_json(),
+        )
 
     async def ingest_upload(self, file: UploadFile) -> UploadItem:
         if not file.filename:
@@ -111,8 +133,9 @@ class RAGPipeline:
             except Exception as exc:
                 logger.exception("Failed to bootstrap %s: %s", path, exc)
 
-    async def ask(self, question: str) -> AskResponse:
-        cached = self._cache_get(question)
+    async def ask(self, question: str, response_language: str | None = None) -> AskResponse:
+        normalized_language = self._normalize_language(response_language)
+        cached = self._cache_get(question, normalized_language)
         if cached:
             return cached
 
@@ -120,23 +143,32 @@ class RAGPipeline:
         sources = self.vector_store.search(query_vector=query_vector, top_k=settings.top_k)
 
         if not sources:
-            response = AskResponse(answer="Information not available in uploaded documents.", sources=[])
-            self._cache_set(question, response)
+            response = AskResponse(
+                answer=self._localize_fallback_message(normalized_language),
+                sources=[],
+            )
+            self._cache_set(question, normalized_language, response)
             return response
 
         top_score = max(source.score for source in sources)
         if top_score < settings.min_retrieval_score:
             logger.info("Top retrieval score %.4f below threshold %.4f", top_score, settings.min_retrieval_score)
-            response = AskResponse(answer="Information not available in uploaded documents.", sources=[])
-            self._cache_set(question, response)
+            response = AskResponse(
+                answer=self._localize_fallback_message(normalized_language),
+                sources=[],
+            )
+            self._cache_set(question, normalized_language, response)
             return response
 
         if settings.restrict_answer_to_top_document:
             top_document = sources[0].document_name
             sources = [source for source in sources if source.document_name == top_document]
             if not sources:
-                response = AskResponse(answer="Information not available in uploaded documents.", sources=[])
-                self._cache_set(question, response)
+                response = AskResponse(
+                    answer=self._localize_fallback_message(normalized_language),
+                    sources=[],
+                )
+                self._cache_set(question, normalized_language, response)
                 return response
 
         context_chunks = [
@@ -146,9 +178,11 @@ class RAGPipeline:
 
         logger.info("Calling Groq LLM with %d context chunks", len(context_chunks))
         answer = await asyncio.to_thread(self.groq.summarize_with_context, question, context_chunks)
+        if normalized_language != "en":
+            answer = await asyncio.to_thread(self.groq.translate_text, answer, normalized_language)
 
         response = AskResponse(answer=answer, sources=sources)
-        self._cache_set(question, response)
+        self._cache_set(question, normalized_language, response)
         return response
 
     def _get_whisper(self) -> Any:
@@ -185,7 +219,7 @@ class RAGPipeline:
 
     async def voice_question(self, audio_file: UploadFile) -> VoiceResponse:
         transcription = await self.transcribe_audio(audio_file)
-        response = await self.ask(transcription)
+        response = await self.ask(transcription, response_language=settings.default_response_language)
         return VoiceResponse(
             transcription=transcription,
             answer=response.answer,

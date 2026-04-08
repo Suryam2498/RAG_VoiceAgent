@@ -134,7 +134,11 @@ class VectorStore:
                 payload = item.get("payload")
                 if isinstance(payload, dict):
                     by_doc[str(payload.get("document_name", "unknown"))] += 1
-            return [{"document_name": name, "chunk_count": count} for name, count in sorted(by_doc.items())]
+            sorted_docs = sorted(by_doc.items())
+            if not sorted_docs:
+                return []
+            name, count = sorted_docs[-1]
+            return [{"document_name": name, "chunk_count": count}]
 
         records, _ = self.client.scroll(
             collection_name=self.collection,
@@ -146,7 +150,11 @@ class VectorStore:
             payload = record.payload or {}
             doc_name = str(payload.get("document_name", "unknown"))
             by_doc[doc_name] += 1
-        return [{"document_name": name, "chunk_count": count} for name, count in sorted(by_doc.items())]
+        sorted_docs = sorted(by_doc.items())
+        if not sorted_docs:
+            return []
+        name, count = sorted_docs[-1]
+        return [{"document_name": name, "chunk_count": count}]
 
     @staticmethod
     def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
